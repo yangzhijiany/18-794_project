@@ -9,3 +9,4 @@ pose_results.tar
 fusion_results.tar
 aws_rgb_upload.tar.gz
 rgb_results/
+/something-v1_resnet50_16frames.pth.tar
