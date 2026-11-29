@@ -5,7 +5,7 @@
 
 We use the six giant-circle classes (original labels 77–82) from Gym99-skeleton V2. Our train, validation, and test splits are provided in `splits/gym99/`.
 
-- Download the [Gym99 V2 skeleton annotations](https://huggingface.co/datasets/Lozumi/FineGym-skeleton/resolve/main/Gym99-skeleton-V2.pkl) and save the file as `data/Gym99/Gym99-skeleton-V2.pkl`.
+- Download the [Gym99 V2 skeleton annotations](https://huggingface.co/datasets/Lozumi/FineGym-skeleton/blob/main/Gym99-skeleton-V2.pkl) and save the file as `data/Gym99/Gym99-skeleton-V2.pkl`.
 - Download the [FineGym RGB MP4 clips](https://huggingface.co/datasets/Lozumi/FineGym-skeleton/tree/main/FineGym-RGB-subactions) and keep the `part1`–`part4` directory structure under `data/Gym99/FineGym-RGB-subactions/`.
 
 See the [FineGym project](https://sdolivia.github.io/FineGym/) and the [Gym99 class list](https://sdolivia.github.io/FineGym/resources/dataset/gym99_categories.txt) for the original annotations and label definitions.
