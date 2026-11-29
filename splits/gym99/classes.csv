@@ -1,0 +1,7 @@
+label_id,action,original_label_id
+0,backward_giant_circle_1_turn,77
+1,backward_giant_circle_half_turn,78
+2,backward_giant_circle,79
+3,forward_giant_circle_1_turn,80
+4,forward_giant_circle_half_turn,81
+5,forward_giant_circle,82
