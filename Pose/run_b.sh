@@ -1,18 +1,20 @@
 #!/usr/bin/env bash
 # Group B: reproduces the final runs from the project root.
-#   B       = state stream + motion stream (pretrained on Gym99) + cached RGB feature, lambda_motion = 0
+#   B       = state stream + motion stream + cached RGB feature, six-class data only, lambda_motion = 0
 #   control = the same fusion head on the RGB feature alone (--arch rgb)
 # Usage:
-#   bash Pose/run_b.sh                      # frozen GSF features, written to runs/rgb_frozen
-#   bash Pose/run_b.sh <rgb_dir> <tag>      # other RGB features (Penn format), e.g. fine-tuned GSF
-# Runs: b_rgb_pt[_<tag>]_s<seed> (B) and rgb_only_<tag or w64>_s<seed> (control).
-# Seeds: SEEDS="0 1 2" (default). Outputs: runs/two_stream/<name>/ (see README, two-stream section).
+#   bash Pose/run_b.sh                          # shared fine-tuned RGB features (README: Shared RGB features)
+#   bash Pose/run_b.sh runs/rgb_frozen frozen   # frozen GSF features, extracted here if missing
+# Runs: b_rgb_<tag>_s<seed> (B) and rgb_only_<tag>_s<seed> (control), seeds SEEDS="0 1 2".
+# Ablations: PRETRAIN=1 also trains B with pose encoders pretrained on Gym99 (b_rgb_pt_<tag>_s<seed>);
+#            RGB_DROPOUT=0.5 also trains B with that RGB dropout (b_rgb_<tag>_rd_s<seed>).
+# Outputs: runs/two_stream/<name>/ (see README, two-stream section).
 set -euo pipefail
-RGB_DIR=${1:-runs/rgb_frozen}
-TAG=${2:-}
-B_NAME=b_rgb_pt${TAG:+_$TAG}
-RGB_NAME=rgb_only_${TAG:-w64}
+RGB_DIR=${1:-runs/expA/rgb_cache/finetuned}
+TAG=${2:-ft}
 SEEDS=${SEEDS:-"0 1 2"}
+PRETRAIN=${PRETRAIN:-0}
+RGB_DROPOUT=${RGB_DROPOUT:-0}
 PY=${PY:-python}
 INIT=runs/two_stream/pt_b_w64/pretrained.pt
 export PYTORCH_ENABLE_MPS_FALLBACK=1
@@ -20,17 +22,16 @@ export PYTORCH_ENABLE_MPS_FALLBACK=1
 $PY -m Pose.train_two_stream prepare
 $PY -m Pose.check_two_stream | tail -n 1          # must print ALL CHECKS PASSED
 
-# Pose encoders pretrained on all 99 Gym99 classes (no clip from val/test source videos)
-if [ ! -f "$INIT" ]; then
-  $PY -m Pose.train_two_stream build-pretrain
-  $PY -m Pose.train_two_stream pretrain --name pt_b_w64 --width 64 --epochs 30
-fi
-
-# Frozen GSF (Something-Something V1) features, only when no other RGB folder is given
 if [ "$RGB_DIR" = runs/rgb_frozen ] && [ ! -f runs/rgb_frozen/features_train.pt ]; then
   [ -f something-v1_resnet50_16frames.pth.tar ] || { echo "GSF checkpoint missing: see README (RGB, Pretrained weights)"; exit 1; }
   $PY -m Pose.fetch_gym_rgb                        # the 2,851 six-class clips, about 850 MB
   $PY -m Pose.extract_rgb_features --out runs/rgb_frozen
+fi
+[ -f "$RGB_DIR/features_train.pt" ] || { echo "No RGB features in $RGB_DIR: see README (Shared RGB features)"; exit 1; }
+
+if [ "$PRETRAIN" = 1 ] && [ ! -f "$INIT" ]; then    # pose encoders pretrained on all 99 Gym99 classes
+  $PY -m Pose.train_two_stream build-pretrain       # (no clip from the val/test source videos)
+  $PY -m Pose.train_two_stream pretrain --name pt_b_w64 --width 64 --epochs 30
 fi
 
 run() {  # name, then train arguments
@@ -43,7 +44,13 @@ run() {  # name, then train arguments
 
 COMMON="--class-weight balanced --width 64 --epochs 120 --rgb-dir $RGB_DIR"
 for s in $SEEDS; do
-  run "${RGB_NAME}_s$s" --arch rgb $COMMON --seed "$s"
-  run "${B_NAME}_s$s"   --arch b   $COMMON --seed "$s" --init "$INIT"
+  run "rgb_only_${TAG}_s$s" --arch rgb $COMMON --seed "$s"
+  run "b_rgb_${TAG}_s$s"    --arch b   $COMMON --seed "$s"
+  if [ "$PRETRAIN" = 1 ]; then
+    run "b_rgb_pt_${TAG}_s$s" --arch b $COMMON --seed "$s" --init "$INIT"
+  fi
+  if [ "$RGB_DROPOUT" != 0 ]; then
+    run "b_rgb_${TAG}_rd_s$s" --arch b $COMMON --seed "$s" --rgb-dropout "$RGB_DROPOUT"
+  fi
 done
 $PY -m Pose.analyze_two_stream summary          # mean accuracy and balanced accuracy of every run

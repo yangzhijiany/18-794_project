@@ -174,31 +174,30 @@ Extract in the project root.
 ## Two-stream pose model (task B: state + motion, with RGB)
 
 Task B splits the pose input into a first-frame state stream and a joint-velocity motion stream and fuses
-both with the cached RGB feature, on the six Gym99 giant-circle classes. Task C trains with the same entry
-(`--lambda-motion > 0`). All files of task B are new and in `Pose/`; no existing file is changed. They
+both with the cached RGB feature, on the six Gym99 giant-circle classes, using only the six-class data and the
+shared fine-tuned RGB features of tasks A, B and C. Task C trains with the same entry (`--lambda-motion > 0`). All files of task B are new and in `Pose/`; no existing file is changed. They
 import, without modifying, the Gym99 loader and sampler (`data_process/`), the midterm ST-GCN
 (`Pose/pose_model.py`, `Pose/pose_transform.py`) and the GSF backbone (`RGB/RGB_model.py`).
 
 | File | Purpose |
 |---|---|
-| `Pose/gym_pose.py` | COCO-17 -> Penn-13 joints (same joint order as `data_process/gym_pose.py`) |
+| `Pose/gym_pose.py` | COCO-17 -> Penn-13 joints (also used by `data_process/gym_pose.py`) |
 | `Pose/two_stream.py` | state stream, motion stream and fusion head |
 | `Pose/train_two_stream.py` | shared B/C entry: prepare, train, eval, features, pretraining on Gym99 |
 | `Pose/check_two_stream.py` | correctness checks (must print ALL CHECKS PASSED) |
 | `Pose/analyze_two_stream.py` | summary table, attribute analysis, probes, clip-length control |
-| `Pose/fetch_gym_rgb.py`, `Pose/extract_rgb_features.py` | download the six-class clips, cache frozen GSF features |
+| `Pose/fetch_gym_rgb.py`, `Pose/extract_rgb_features.py` | download the six-class clips, cache frozen GSF features (ablation) |
 | `Pose/run_b.sh` | all final B runs in one command |
 
-Data: put `Gym99-skeleton-V2.pkl` in `data/Gym99/` (README top). RGB videos are needed only to make RGB features.
+Data: put `Gym99-skeleton-V2.pkl` in `data/Gym99/` (README top) and the shared RGB features in
+`runs/expA/rgb_cache/finetuned/` (section Shared RGB features). RGB videos are needed only for the frozen-feature ablation.
 
 ### Joints
 `coco17_to_penn13` maps the loader's COCO-17 output to the Penn order used by every pose model:
 COCO lists left first, Penn lists right first, so each pair is swapped (COCO `right_shoulder` -> 1,
 `left_shoulder` -> 2, ...). The head is the nose by default (`head="nose"`); `head="face_mean"` uses the
-mean of the valid face points (nose, eyes, ears) instead. `data_process/gym_pose.py` gives the same 13
-joints (checked on every six-class frame; with `head="nose"` they differ only in the 0.09% of frames whose
-nose is invalid) but defaults to the face mean. B uses the nose (chosen on val: mean balanced accuracy
-0.267 vs 0.247, one seed), so a model compared with B should use `head="nose"` too. Validity comes from `Gym99Dataset` (`min_score`, inside the image). Gym99-V2 keypoint scores are not
+mean of the valid face points (nose, eyes, ears) instead. B uses the nose (chosen on val: mean balanced
+accuracy 0.267 vs 0.247, one seed); task A uses the same mapping and head through `data_process/gym_pose.py`. Validity comes from `Gym99Dataset` (`min_score`, inside the image). Gym99-V2 keypoint scores are not
 probabilities (train range about -1.6 to 16, median 4.3): with the default `min_score = 0.3` about 99.9%
 of joints count as valid. Lower scores go with larger frame-to-frame jitter, so a higher threshold may be
 worth choosing on val; it is the shared validity rule.
@@ -208,7 +207,7 @@ worth choosing on val; it is the shared validity rule.
   box fallback), then three spatial graph convolutions on the Penn graph and pooling.
 - Head joint: `head="nose"` (default, chosen on val) or `face_mean`. The facing direction that forward
   vs. backward circles depend on in 2D sits in nose vs. ears, which no single head point keeps; `--facing`
-  adds it as a channel but did not help at our budget.
+  adds it as a channel but did not help in our runs.
 - Motion stream: the 16 sampled frames are normalized with one clip-level transform computed from those
   frames (all inside the observed prefix). Input = velocity between consecutive sampled frames,
   `(x[t+1] - x[t]) / real frame gap`, plus a pair-valid channel. Pairs whose two indices are the same
@@ -221,17 +220,17 @@ worth choosing on val; it is the shared validity rule.
   because the cached RGB feature cannot be flipped with the skeleton.
 
 ### Commands
-`bash Pose/run_b.sh` runs everything below for seeds 0-2 (pretraining, frozen RGB features, B and the
-RGB-only control); `bash Pose/run_b.sh <rgb_dir> <tag>` repeats B with other RGB features, for example
-fine-tuned ones. Step by step:
+`bash Pose/run_b.sh` runs B and the RGB-only control with the shared fine-tuned RGB features for seeds 0-2;
+`bash Pose/run_b.sh runs/rgb_frozen frozen` does the same with frozen features, and `PRETRAIN=1` or
+`RGB_DROPOUT=0.5` add the ablations below. Step by step:
 ```bash
 python -m Pose.train_two_stream prepare               # caches Penn-13 inputs for all splits
 python -m Pose.check_two_stream                       # checks; must print ALL CHECKS PASSED
-# final B (pretrained pose encoders, see below, plus RGB):
-python -m Pose.train_two_stream train --arch b --class-weight balanced --seed 0 --name b_rgb_pt_s0 \
-    --rgb-dir <dir with features_{train,val,test}.pt> --init runs/two_stream/pt_b_w64/pretrained.pt
-python -m Pose.train_two_stream eval --run runs/two_stream/b_rgb_pt_s0 --split test
-python -m Pose.train_two_stream features --run runs/two_stream/b_rgb_pt_s0   # state/motion features, all splits
+# final B:
+python -m Pose.train_two_stream train --arch b --class-weight balanced --seed 0 --name b_rgb_ft_s0 \
+    --rgb-dir runs/expA/rgb_cache/finetuned
+python -m Pose.train_two_stream eval --run runs/two_stream/b_rgb_ft_s0 --split test
+python -m Pose.train_two_stream features --run runs/two_stream/b_rgb_ft_s0   # state/motion features, all splits
 # task C: identical command plus --lambda-motion <value chosen on val>
 ```
 The RGB cache uses the Penn format: `features_{split}.pt` with `sample_id`, `ratio`, `label` and
@@ -243,7 +242,8 @@ OneCycle, label smoothing 0.1. Use `--class-weight balanced` (inverse class freq
 train) when models are compared on balanced accuracy; A, B and C should use the same setting.
 Additional options (not used in the reported runs): `--frame body` (rotate each frame so the torso points up,
 torso rotation as a channel), `--facing` (nose minus ear midpoint as a channel), `--rel-rotation`,
-`--duplicates keep`, `--norm bbox`, `--head face_mean`. Checkpoints are selected on the mean validation balanced accuracy over the
+`--duplicates keep`, `--norm bbox`, `--head face_mean`, `--rgb-dropout p` (zero the RGB feature of a
+training sample with probability p). Checkpoints are selected on the mean validation balanced accuracy over the
 seven ratios (`--select acc` for plain accuracy). Outputs in `runs/two_stream/<name>/`: `best.pt`,
 `config.json`, `history.json`, `{val,test}_metrics.json` (accuracy and balanced accuracy per ratio; for
 models with a motion stream also the motion head), `predictions_{split}.csv` (one row per video and ratio
@@ -253,7 +253,8 @@ Other `--arch` values: `state` (state stream only), `motion` (motion stream only
 fusion head on the RGB feature alone; needs `--rgb-dir`) and `ref` (midterm ST-GCN on positions, flip
 off), used as controls.
 
-### RGB features for B
+### Frozen RGB features (ablation)
+B uses the shared fine-tuned features. For the ablation with a frozen backbone:
 ```bash
 python -m Pose.fetch_gym_rgb                          # the 2,851 six-class clips (about 850 MB) from Hugging Face
 python -m Pose.extract_rgb_features --out runs/rgb_frozen  # needs something-v1_resnet50_16frames.pth.tar (RGB section)
@@ -261,10 +262,9 @@ python -m Pose.extract_rgb_features --out runs/rgb_frozen  # needs something-v1_
 `extract_rgb_features` runs the GSF ResNet-50 with its Something-Something V1 weights, frozen, on the 16
 frames that `sample_frame` picks from each observed prefix, and averages the 16 frame features (2,048-d),
 exactly like `RGBModel.extract_features`. Each video is decoded once for all seven ratios; `--workers`
-sets the decoding processes. The output is the Penn format above, so fine-tuned features from the RGB
-notebook can replace it without code changes.
+sets the decoding processes. The output has the Penn format above.
 
-### Pretraining on Gym99 (99 classes) and fine-tuning
+### Pretraining on Gym99 (99 classes, ablation)
 ```bash
 python -m Pose.train_two_stream build-pretrain          # all Gym99 clips except the val/test source videos
 python -m Pose.train_two_stream pretrain --name pt_b_w64 --width 64 --epochs 30
@@ -276,23 +276,40 @@ six-class val and test splits (8,825 clips), so nothing from evaluation videos i
 `--init` loads the state and motion encoders; the fused head and the motion head start new.
 
 ### Results (test, balanced accuracy %, mean ± sd over seeds 0-2; chance 16.7)
+With the shared fine-tuned RGB features (`runs/expA/rgb_cache/finetuned`):
+
 | Model | Mean | 10% | 20% | 30% | 40% | 60% | 80% | 100% |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| B: RGB + state + motion (pretrained pose) | 38.4 ± 2.0 | 37.2 | 33.6 | 33.0 | 34.5 | 41.0 | 40.8 | 48.4 |
-| B: RGB + state + motion (scratch pose) | 38.9 ± 1.0 | 40.8 | 35.5 | 36.9 | 36.4 | 36.9 | 43.2 | 42.3 |
+| **B: RGB + state + motion** | **47.5 ± 1.0** | 40.5 | 40.7 | 45.5 | 45.8 | 49.4 | 52.3 | 58.4 |
+| B with RGB dropout 0.5 | 47.8 ± 0.9 | 39.8 | 40.8 | 45.6 | 46.4 | 47.6 | 55.4 | 58.8 |
+| RGB only (same fusion head) | 46.4 ± 0.2 | 40.6 | 39.8 | 45.2 | 45.8 | 44.5 | 54.2 | 54.5 |
+
+B is the main configuration (val 49.9 vs 49.0 with RGB dropout). Task A on the same features: 46.4 (Task A
+section). Pose adds most at 60% and 100% observation. The fine-tuned features almost separate the training
+split (a linear classifier on them reaches 98.5% balanced accuracy on train, 46.1% on val), so the fusion head
+can fit the training data from RGB alone; RGB dropout, which forces it to use pose during training, gives a
+similar result.
+
+Ablations with frozen GSF features (`runs/rgb_frozen`):
+
+| Model | Mean | 10% | 20% | 30% | 40% | 60% | 80% | 100% |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| B: RGB + state + motion | 38.9 ± 1.0 | 40.8 | 35.5 | 36.9 | 36.4 | 36.9 | 43.2 | 42.3 |
+| B with pose encoders pretrained on Gym99 | 38.4 ± 2.0 | 37.2 | 33.6 | 33.0 | 34.5 | 41.0 | 40.8 | 48.4 |
 | RGB only (same fusion head) | 31.7 ± 0.7 | 29.6 | 25.3 | 29.1 | 30.1 | 33.7 | 40.1 | 33.9 |
-| B pose only (pretrained) | 35.9 ± 1.2 | 34.7 | 31.5 | 33.0 | 30.8 | 37.1 | 40.1 | 43.9 |
-| B pose only (scratch) | 34.8 ± 1.4 | 39.9 | 35.2 | 34.0 | 32.0 | 32.3 | 34.4 | 35.7 |
+| Pose only: state + motion (pretrained) | 35.9 ± 1.2 | 34.7 | 31.5 | 33.0 | 30.8 | 37.1 | 40.1 | 43.9 |
+| Pose only: state + motion | 34.8 ± 1.4 | 39.9 | 35.2 | 34.0 | 32.0 | 32.3 | 34.4 | 35.7 |
 | State stream only (first frame) | 30.5 ± 0.8 | 30.5 | 30.5 | 30.5 | 30.5 | 30.5 | 30.5 | 30.5 |
 | Motion stream only | 29.1 ± 2.3 | 31.0 | 29.6 | 26.2 | 28.0 | 26.6 | 31.9 | 30.2 |
 
-All runs: width 64, 120 epochs, class-weighted loss, selection on val; RGB = frozen GSF features
-(`runs/rgb_frozen`). Pretraining raises pose-only B from 34.8 to 35.9. With RGB, B reaches 38.4 (pretrained pose)
-and 38.9 (scratch pose), 6.7 and 7.2 points above RGB alone; with RGB the pretraining gain disappears. At 10-20% observation part of every number comes from clip length (turn clips are longer).
+With the weaker frozen features pose adds 7.2 points to RGB. Pretraining the pose encoders raises pose-only B
+from 34.8 to 35.9 (mostly at 60-100%), but not B with RGB. All runs: width 64, 120 epochs, class-weighted
+loss, selection on val. At 10-20% observation part of every number comes from clip length (turn clips are longer).
 
-Download [b_results.tar](https://cmu.box.com/s/wiqjxobaxat5tjki8u6eidwak7ych99r) (final B, RGB-only control, pretrained encoders
-`runs/two_stream/pt_b_w64/pretrained.pt`) and [b_rgb_frozen.tar](https://cmu.box.com/s/wt801at9bu1ufj3siug7mll52ovoyngh) (frozen RGB features), and
-extract them in the project root.
+Download [b_results.tar](https://cmu.box.com/s/wiqjxobaxat5tjki8u6eidwak7ych99r) (B and RGB-only runs with the fine-tuned
+features: checkpoints, metrics, predictions; metrics and predictions of all ablation runs; pretrained encoders
+`runs/two_stream/pt_b_w64/pretrained.pt`) and [b_rgb_frozen.tar](https://cmu.box.com/s/wt801at9bu1ufj3siug7mll52ovoyngh)
+(frozen RGB features), and extract them in the project root.
 
 ### Device, resuming
 `--device auto` (default) uses the Apple GPU (MPS), then CUDA, then CPU. On macOS use a native arm64

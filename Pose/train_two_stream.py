@@ -109,7 +109,7 @@ def load_rgb(rgb_dir, split, data):
     """Cached RGB features in the Penn format (sample_id, ratio, label, features [n, D])
     -> [N, 7, D] aligned with `data`. Every (video, ratio) must be present."""
     cache = torch.load(Path(rgb_dir) / f"features_{split}.pt", map_location="cpu",
-                       weights_only=False)
+                       weights_only=True)
     keys = {(str(s), round(float(r), 1)): i for i, (s, r) in
             enumerate(zip(cache["sample_id"], cache["ratio"]))}
     if len(keys) != len(cache["sample_id"]):
@@ -280,8 +280,11 @@ def train(args):
         for i in range(0, n, args["batch_size"]):
             v = order[i:i + args["batch_size"]]
             k = ratio_k[v]
+            rgb_b = rgb_tr[v, k] if rgb_tr is not None else None
+            if rgb_b is not None and args.get("rgb_dropout", 0) > 0:   # zero the RGB input of some samples
+                rgb_b = rgb_b * (torch.rand(len(v)) >= args["rgb_dropout"]).float()[:, None]
             res = run_model(model, tr["pose"][v, k], tr["vis"][v, k], tr["idx"][v, k],
-                            rgb_tr[v, k] if rgb_tr is not None else None, tr["face"][v, k])
+                            rgb_b, tr["face"][v, k])
             y = tr["label"][v].to(device)
             loss = cross_entropy(res["logits"], y, weight=weight,
                                  label_smoothing=args["label_smoothing"])
@@ -522,6 +525,9 @@ def main():
                    help="rgb = the same fusion head on the cached RGB feature alone (RGB-only control)")
     t.add_argument("--name", required=True)
     t.add_argument("--rgb-dir", default=None, help="folder with features_{train,val,test}.pt")
+    t.add_argument("--rgb-dropout", type=float, default=0.0,
+                   help="training only: probability of zeroing a sample's RGB feature, so that the fused "
+                        "head also learns from pose when the RGB features fit the training split")
     t.add_argument("--lambda-motion", type=float, default=0.0, help="0 = group B, > 0 = group C")
     t.add_argument("--norm", default="torso", choices=["torso", "bbox"])
     t.add_argument("--head", default="nose", choices=["nose", "face_mean"],
