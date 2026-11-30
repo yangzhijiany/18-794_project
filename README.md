@@ -339,21 +339,15 @@ C matched B overall and improved all-class balanced accuracy by 2.29 percentage 
 
 [Full test results](results/task_c/test_balanced_accuracy.csv) · [Validation pair selection](results/task_c/validation_pairs.csv)
 
-### Reproduce Task C
+### Downloads
 
-From the repository root, prepare the Gym99 pose inputs and place the shared fine-tuned RGB cache under `runs/expA/rgb_cache/finetuned/`.
+Download [c_results.tar](https://cmu.box.com/s/og68l6kvdi86rhmczhbes1u55aoiktfs) from CMU Box. It contains `best.pt`, `config.json`, and `predictions_test.csv` for seeds 0, 1, and 2. Extract it from the repository root:
 
 ```bash
-python -m Pose.train_two_stream prepare
-
-for seed in 0 1 2; do
-    name="c_finetuned_scratch_l01_s${seed}"
-    python -m Pose.train_two_stream train --arch b --class-weight balanced \
-        --seed "$seed" --name "$name" --epochs 120 --lambda-motion 0.1 \
-        --rgb-dir runs/expA/rgb_cache/finetuned
-    python -m Pose.train_two_stream eval --run "runs/two_stream/$name" --split test
-done
-
-# With A/B prediction CSVs in place and Matplotlib installed:
-python analyze_gym99_early.py
+tar -xf c_results.tar
 ```
+
+The files will be placed in `runs/two_stream/c_finetuned_scratch_l01_s0/`, `s1/`, and `s2/` under the same naming pattern.
+
+To regenerate the comparison figure, extract the A, B, and C result archives and run `python analyze_gym99_early.py` from the repository root.
+
