@@ -162,7 +162,7 @@ checkpoint selection on val balanced accuracy, and seeds 0-2.
 | A: fine-tuned RGB + ST-GCN | 46.4 ± 0.9 | 37.1 | 40.2 | 43.5 | 44.4 | 45.3 | 53.7 | 61.0 |
 | A: ST-GCN only | 31.1 ± 1.0 | 25.7 | 27.8 | 29.9 | 26.3 | 29.9 | 33.2 | 44.4 |
 
-A uses fine-tuned RGB features, while the task B results below use frozen ones; B and C should be rerun with the
+The main A, B, and C results all use the same fine-tuned Gym99 RGB feature cache; B and C should be rerun with the
 same features before comparing.
 
 ### Downloads ([CMU Box](https://cmu.box.com/s/nzyy0m0yxxcebinrlvwke5lhknjj7oab))
