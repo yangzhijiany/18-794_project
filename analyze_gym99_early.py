@@ -1,5 +1,3 @@
-"""Select hard Gym99 action pairs on B validation, then compare A/B/C on test."""
-
 import argparse
 import csv
 from itertools import combinations
