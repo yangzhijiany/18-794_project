@@ -137,6 +137,40 @@ nAUC is the trapezoidal area over 10%-100%, divided by 0.9, with accuracy on a 0
 
 Download [fusion_results.tar](https://cmu.box.com/s/t31mw8ybixp1jqjzpdvz89n6v6egxy5e) for checkpoints, configs, predictions and analysis CSVs. Extract it in the project root; the feature fusion checkpoint is `runs/fusion/matched_s0_rerun/best.pt`.
 
+
+## Shared RGB features for tasks A, B and C
+
+Tasks A, B and C use the same cached RGB features from the GSF model fine-tuned on Gym99 (see Task A below).
+Download `gym99_rgb_features_finetuned.tar` from [CMU Box](https://cmu.box.com/s/nzyy0m0yxxcebinrlvwke5lhknjj7oab) and extract it in the project root:
+
+```bash
+tar -xf gym99_rgb_features_finetuned.tar   # -> runs/expA/rgb_cache/finetuned/features_{train,val,test}.pt
+```
+
+## Task A: midterm baseline on Gym99 (RGB + ST-GCN + fusion)
+
+Task A reruns the midterm method (GSF RGB + ST-GCN + concatenation fusion head) on the six Gym99 giant-circle
+classes, as the baseline for B and C. The models and hyperparameters are unchanged; the scripts in
+`experiment_A_baseline/` only connect them to Gym99. The RGB model is fine-tuned on Gym99 (64.5% mean val accuracy,
+vs. 56.2% with the frozen backbone). As in B and C, the pose models use the nose head joint, a class-weighted loss,
+checkpoint selection on val balanced accuracy, and seeds 0-2.
+
+### Results (test balanced accuracy %, mean ± sd over seeds 0-2; chance 16.7)
+
+| Model | Mean | 10% | 20% | 30% | 40% | 60% | 80% | 100% |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| A: fine-tuned RGB + ST-GCN | 46.4 ± 0.9 | 37.1 | 40.2 | 43.5 | 44.4 | 45.3 | 53.7 | 61.0 |
+| A: ST-GCN only | 31.1 ± 1.0 | 25.7 | 27.8 | 29.9 | 26.3 | 29.9 | 33.2 | 44.4 |
+
+A uses fine-tuned RGB features, while the task B results below use frozen ones; B and C should be rerun with the
+same features before comparing.
+
+### Downloads ([CMU Box](https://cmu.box.com/s/nzyy0m0yxxcebinrlvwke5lhknjj7oab))
+Extract in the project root.
+- `gym99_rgb_features_finetuned.tar`: shared RGB features for A, B and C (`runs/expA/rgb_cache/finetuned/`).
+- `expA_results.tar`: A's checkpoints, metrics and predictions (`runs/expA/`).
+
+
 ## Two-stream pose model (task B: state + motion, with RGB)
 
 Task B splits the pose input into a first-frame state stream and a joint-velocity motion stream and fuses
