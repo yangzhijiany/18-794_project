@@ -316,3 +316,44 @@ features: checkpoints, metrics, predictions; metrics and predictions of all abla
 Python (an Intel/Rosetta Python only gets torch 2.2.2, which cannot read the numpy-2 pickle) and set
 `PYTORCH_ENABLE_MPS_FALLBACK=1`. Training writes `last.pt` every epoch: `--max-seconds N` stops after the epoch
 that passes N seconds, and running the same command again resumes exactly (tested: identical losses).
+
+## Task C: auxiliary supervision for the motion stream
+
+Task C uses the same two-stream model, shared fine-tuned Gym99 RGB features, and randomly initialized pose encoders as the main Task B run. The motion stream also receives a six-class classification loss. The training loss is `fusion_loss + λ × motion_loss`. We selected `λ = 0.1` from `{0.1, 0.3, 1.0}` using seed 0 validation balanced accuracy, then trained with seeds 0, 1, and 2. Test results use the fusion head from each seed's best validation checkpoint.
+
+### Results on Gym99
+
+Values are test balanced accuracy (%), averaged over seven observation ratios and three seeds. The standard deviation is across seeds.
+
+| Test subset | A | B | C | C − B (pp) |
+| --- | ---: | ---: | ---: | ---: |
+| All six classes | 46.45 ± 0.86 | 47.52 ± 1.03 | 47.45 ± 0.42 | −0.07 |
+| Backward giant circle: half turn vs. no turn | 58.94 ± 3.81 | 60.68 ± 2.50 | 60.82 ± 4.68 | +0.14 |
+| Forward giant circle: full turn vs. no turn | 46.78 ± 2.26 | 48.04 ± 4.63 | 45.28 ± 1.05 | −2.76 |
+
+We selected one action pair per direction using mutual confusion in B's validation predictions at 10%, 20%, and 30% observation. On the test set, balanced accuracy for each pair is the mean recall of its two classes using the original six-class predictions.
+
+C matched B overall and improved all-class balanced accuracy by 2.29 percentage points at 40% observation. At 10–30% observation, the backward pair was essentially unchanged and the forward pair scored lower with C. These results show no consistent early-recognition gain from the auxiliary loss on the selected pairs.
+
+![A/B/C balanced accuracy across observation ratios for the selected Gym99 action pairs](results/task_c/hard_pairs.png)
+
+[Full test results](results/task_c/test_balanced_accuracy.csv) · [Validation pair selection](results/task_c/validation_pairs.csv)
+
+### Reproduce Task C
+
+From the repository root, prepare the Gym99 pose inputs and place the shared fine-tuned RGB cache under `runs/expA/rgb_cache/finetuned/`.
+
+```bash
+python -m Pose.train_two_stream prepare
+
+for seed in 0 1 2; do
+    name="c_finetuned_scratch_l01_s${seed}"
+    python -m Pose.train_two_stream train --arch b --class-weight balanced \
+        --seed "$seed" --name "$name" --epochs 120 --lambda-motion 0.1 \
+        --rgb-dir runs/expA/rgb_cache/finetuned
+    python -m Pose.train_two_stream eval --run "runs/two_stream/$name" --split test
+done
+
+# With A/B prediction CSVs in place and Matplotlib installed:
+python analyze_gym99_early.py
+```
