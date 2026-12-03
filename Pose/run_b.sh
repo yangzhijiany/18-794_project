@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Group B: reproduces the final runs from the project root.
-#   B (final) = quality-aware fusion (Pose/quality_fusion.py) of the RGB-only run and the pose-only B run
-#   B joint   = state stream + motion stream + cached RGB feature in one model, six-class data only, lambda_motion = 0
+#   B         = state stream + motion stream + cached RGB feature in one model, six-class data only, lambda_motion = 0
 #   control   = the same fusion head on the RGB feature alone (--arch rgb)
+#   analysis  = quality-aware fusion (Pose/quality_fusion.py) of the RGB-only run and the pose-only B run, trained on val
 # Usage:
 #   bash Pose/run_b.sh                          # shared fine-tuned RGB features (README: Shared RGB features)
 #   bash Pose/run_b.sh runs/rgb_frozen frozen   # frozen GSF features, extracted here if missing
-# Runs: rgb_only_<tag>_s<seed>, b_w64_s<seed> (pose only), b_qfusion_<tag>_s<seed> (final B), b_rgb_<tag>_s<seed>
-# (B joint); seeds SEEDS="0 1 2".
+# Runs: b_rgb_<tag>_s<seed> (B), rgb_only_<tag>_s<seed>, b_w64_s<seed> (pose only), b_qfusion_<tag>_s<seed>
+# (quality-aware fusion); seeds SEEDS="0 1 2".
 # Ablations: PRETRAIN=1 also trains B with pose encoders pretrained on Gym99 (b_rgb_pt_<tag>_s<seed>);
 #            RGB_DROPOUT=0.5 also trains B with that RGB dropout (b_rgb_<tag>_rd_s<seed>).
 # Outputs: runs/two_stream/<name>/ (see README, two-stream section).

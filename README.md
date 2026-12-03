@@ -175,8 +175,8 @@ Extract in the project root.
 
 Task B splits the pose input into a first-frame state stream and a joint-velocity motion stream and fuses
 both with the cached RGB feature, on the six Gym99 giant-circle classes, using only the six-class data and the
-shared fine-tuned RGB features of tasks A, B and C. The final B combines the RGB and pose predictions with a
-quality-aware fusion learned on held-out videos (see Results). Task C trains with the same entry (`--lambda-motion > 0`). All files of task B are new and in `Pose/`; no existing file is changed. They
+shared fine-tuned RGB features of tasks A, B and C. As an additional analysis, a quality-aware fusion learned on
+held-out videos combines the RGB and pose predictions (see Results). Task C trains with the same entry (`--lambda-motion > 0`). All files of task B are new and in `Pose/`; no existing file is changed. They
 import, without modifying, the Gym99 loader and sampler (`data_process/`), the midterm ST-GCN
 (`Pose/pose_model.py`, `Pose/pose_transform.py`) and the GSF backbone (`RGB/RGB_model.py`).
 
@@ -188,7 +188,7 @@ import, without modifying, the Gym99 loader and sampler (`data_process/`), the m
 | `Pose/check_two_stream.py` | correctness checks (must print ALL CHECKS PASSED) |
 | `Pose/analyze_two_stream.py` | summary table, attribute analysis, probes, clip-length control |
 | `Pose/fetch_gym_rgb.py`, `Pose/extract_rgb_features.py` | download the six-class clips, cache frozen GSF features (ablation) |
-| `Pose/quality_fusion.py` | quality-aware fusion of an RGB run and a pose run (final B) |
+| `Pose/quality_fusion.py` | quality-aware fusion of an RGB run and a pose run (additional analysis) |
 | `Pose/run_b.sh` | all final B runs in one command |
 
 Data: put `Gym99-skeleton-V2.pkl` in `data/Gym99/` (README top) and the shared RGB features in
@@ -234,7 +234,7 @@ python -m Pose.train_two_stream train --arch b --class-weight balanced --seed 0 
 python -m Pose.train_two_stream eval --run runs/two_stream/b_rgb_ft_s0 --split test
 python -m Pose.train_two_stream features --run runs/two_stream/b_rgb_ft_s0   # state/motion features, all splits
 # task C: identical command plus --lambda-motion <value chosen on val>
-# final B: quality-aware fusion of the RGB-only run and the pose-only run (both evaluated on val and test)
+# additional analysis: quality-aware fusion of the RGB-only run and the pose-only run
 python -m Pose.train_two_stream train --arch b --class-weight balanced --seed 0 --name b_w64_s0   # pose only
 python -m Pose.quality_fusion --rgb-run runs/two_stream/rgb_only_ft_s0 --pose-run runs/two_stream/b_w64_s0 \
     --name b_qfusion_ft_s0
@@ -282,30 +282,38 @@ six-class val and test splits (8,825 clips), so nothing from evaluation videos i
 `--init` loads the state and motion encoders; the fused head and the motion head start new.
 
 ### Results (test, balanced accuracy %, mean ± sd over seeds 0-2; chance 16.7)
-With the shared fine-tuned RGB features (`runs/expA/rgb_cache/finetuned`):
+With the shared fine-tuned RGB features (`runs/expA/rgb_cache/finetuned`); as in A and C, the models are
+trained on train and val is used only to select checkpoints:
 
 | Model | Mean | 10% | 20% | 30% | 40% | 60% | 80% | 100% |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| **B: quality-aware fusion of RGB and B's pose model (final)** | **48.7 ± 0.4** | 42.8 | 44.2 | 45.6 | 43.0 | 47.9 | 55.2 | 62.3 |
-| Same fusion with A's ST-GCN instead of B's pose model | 47.3 ± 0.2 | 38.7 | 42.1 | 45.5 | 44.6 | 42.5 | 54.6 | 63.0 |
-| B: one model, fusion head trained on train | 47.5 ± 1.0 | 40.5 | 40.7 | 45.5 | 45.8 | 49.4 | 52.3 | 58.4 |
-| B: one model, RGB dropout 0.5 | 47.8 ± 0.9 | 39.8 | 40.8 | 45.6 | 46.4 | 47.6 | 55.4 | 58.8 |
+| **B: RGB + state + motion** | **47.5 ± 1.0** | 40.5 | 40.7 | 45.5 | 45.8 | 49.4 | 52.3 | 58.4 |
+| B with RGB dropout 0.5 | 47.8 ± 0.9 | 39.8 | 40.8 | 45.6 | 46.4 | 47.6 | 55.4 | 58.8 |
 | RGB only (same fusion head) | 46.4 ± 0.2 | 40.6 | 39.8 | 45.2 | 45.8 | 44.5 | 54.2 | 54.5 |
 
-Task A on the same features: 46.4 (Task A section); task C compares with B trained as one model (47.5).
+Same protocol for the other tasks: A 46.4 (Task A section), C 47.45 (Task C section). B is ahead of A from 10% to
+60% observation (+3.4 at 10%, +4.1 at 60%), A at 80% and 100%.
 
-Why the fusion is learned on held-out videos: the fine-tuned RGB features almost separate the training split (a
-linear classifier on them reaches 98.5% balanced accuracy on train, 46.1% on val), so a fusion head trained on
-train learns to rely on RGB. Pose is still complementary: on 15% of test samples the pose model is right where
-RGB is wrong. Its own confidence, however, does not show when (on those samples it is lower than RGB's), so
-`Pose/quality_fusion.py` gives the fusion four skeleton-quality measures of the observed prefix (mean keypoint
-score, valid-joint fraction, left/right swap rate between frames, limb-length variation) together with both
-models' log-probabilities and their products. It is a multinomial logistic regression trained on the validation
-split, whose RGB features come from videos the RGB model never saw; its regularization is chosen by 5-fold
-cross-validation grouped by video inside val, and test is used once. The gain needs pose and quality together:
-with the same procedure, RGB recalibrated on val gives 47.2, RGB + pose without the quality measures 47.1, and
-RGB + quality without pose 46.8. With B's pose model the fusion is ahead of A's ST-GCN at 10% (+4.1), 20% (+2.1)
-and 60% (+5.4) observation.
+#### Additional analysis: quality-aware fusion (the fusion layer is trained on val)
+The fine-tuned RGB features almost separate the training split (a linear classifier on them reaches 98.5%
+balanced accuracy on train, 46.1% on val), so a fusion head trained on train learns to rely on RGB. Pose is still
+complementary: on 15% of test samples the pose model is right where RGB is wrong, but its own confidence does not
+show when. `Pose/quality_fusion.py` therefore learns the fusion on the validation split, whose RGB features come
+from videos the RGB model never saw, and gives it four skeleton-quality measures of the observed prefix (mean
+keypoint score, valid-joint fraction, left/right swap rate between frames, limb-length variation) together with
+both models' log-probabilities and their products: a multinomial logistic regression whose regularization is
+chosen by 5-fold cross-validation grouped by video inside val; the RGB and pose models are unchanged and test is
+used once. Because val is used for training here, these results are kept apart from the main comparison and
+reported for A's and B's pose models alike:
+
+| Pose model in the fusion | Mean | 10% | 20% | 30% | 40% | 60% | 80% | 100% |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| B (state + motion) | 48.7 ± 0.4 | 42.8 | 44.2 | 45.6 | 43.0 | 47.9 | 55.2 | 62.3 |
+| A (ST-GCN) | 47.3 ± 0.2 | 38.7 | 42.1 | 45.5 | 44.6 | 42.5 | 54.6 | 63.0 |
+
+The fusion raises both A (46.4 -> 47.3) and B (47.5 -> 48.7). The gain needs pose and quality together: with the
+same procedure, RGB recalibrated on val gives 47.2, RGB + pose without the quality measures 47.1, and RGB +
+quality without pose 46.8.
 
 Ablations with frozen GSF features (`runs/rgb_frozen`):
 
