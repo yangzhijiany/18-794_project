@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Group B: reproduces the final runs from the project root.
-#   B       = state stream + motion stream + cached RGB feature, six-class data only, lambda_motion = 0
-#   control = the same fusion head on the RGB feature alone (--arch rgb)
+#   B (final) = quality-aware fusion (Pose/quality_fusion.py) of the RGB-only run and the pose-only B run
+#   B joint   = state stream + motion stream + cached RGB feature in one model, six-class data only, lambda_motion = 0
+#   control   = the same fusion head on the RGB feature alone (--arch rgb)
 # Usage:
 #   bash Pose/run_b.sh                          # shared fine-tuned RGB features (README: Shared RGB features)
 #   bash Pose/run_b.sh runs/rgb_frozen frozen   # frozen GSF features, extracted here if missing
-# Runs: b_rgb_<tag>_s<seed> (B) and rgb_only_<tag>_s<seed> (control), seeds SEEDS="0 1 2".
+# Runs: rgb_only_<tag>_s<seed>, b_w64_s<seed> (pose only), b_qfusion_<tag>_s<seed> (final B), b_rgb_<tag>_s<seed>
+# (B joint); seeds SEEDS="0 1 2".
 # Ablations: PRETRAIN=1 also trains B with pose encoders pretrained on Gym99 (b_rgb_pt_<tag>_s<seed>);
 #            RGB_DROPOUT=0.5 also trains B with that RGB dropout (b_rgb_<tag>_rd_s<seed>).
 # Outputs: runs/two_stream/<name>/ (see README, two-stream section).
@@ -45,6 +47,9 @@ run() {  # name, then train arguments
 COMMON="--class-weight balanced --width 64 --epochs 120 --rgb-dir $RGB_DIR"
 for s in $SEEDS; do
   run "rgb_only_${TAG}_s$s" --arch rgb $COMMON --seed "$s"
+  run "b_w64_s$s"           --arch b   --class-weight balanced --width 64 --epochs 120 --seed "$s"
+  $PY -m Pose.quality_fusion --rgb-run "runs/two_stream/rgb_only_${TAG}_s$s" \
+      --pose-run "runs/two_stream/b_w64_s$s" --name "b_qfusion_${TAG}_s$s"
   run "b_rgb_${TAG}_s$s"    --arch b   $COMMON --seed "$s"
   if [ "$PRETRAIN" = 1 ]; then
     run "b_rgb_pt_${TAG}_s$s" --arch b $COMMON --seed "$s" --init "$INIT"
